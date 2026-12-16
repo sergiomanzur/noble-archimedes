@@ -36,9 +36,10 @@ import java.util.Locale;
 public class SetupActivity extends Activity {
     private static final int REQUEST_PICK = 1;
     // Offsets at which an Xbox disc image's XDVDFS volume descriptor can sit
-    // (the descriptor is 0x10000 into the volume): a plain .xiso, and the
-    // game partition of the XGD1, XGD2 and XGD3 layouts.
-    private static final long[] VOLUME_OFFSETS = {0L, 0x18300000L, 0xFD90000L, 0x2090000L};
+    // (the descriptor is 0x10000 into the volume): a plain .xiso, and the game
+    // partition of a whole original Xbox disc dump. These are the only two the
+    // SDK's native loader reads (runtime/kernel/disc.cpp).
+    private static final long[] VOLUME_OFFSETS = {0L, 0x18300000L};
     private static final byte[] MAGIC = "MICROSOFT*XBOX*MEDIA".getBytes();
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -54,7 +55,9 @@ public class SetupActivity extends Activity {
         File[] files = assets.listFiles();
         if (files == null) return false;
         for (File f : files) {
-            if (f.isFile() && f.length() > 1024 * 1024 && f.getName().toLowerCase(Locale.ROOT).endsWith(".iso"))
+            // only an image the native loader can open: any other .iso would skip
+            // this screen and leave the game asking for a disc on every start
+            if (f.isFile() && f.getName().toLowerCase(Locale.ROOT).endsWith(".iso") && looksLikeXboxDisc(f))
                 return true;
         }
         return false;
@@ -299,8 +302,12 @@ public class SetupActivity extends Activity {
             byte[] got = new byte[MAGIC.length];
             for (long off : VOLUME_OFFSETS) {
                 long pos = off + 0x10000L;
-                if (pos + got.length > r.length()) continue;
+                if (pos + 0x7EC + MAGIC.length > r.length()) continue;
                 r.seek(pos);
+                r.readFully(got);
+                if (!java.util.Arrays.equals(got, MAGIC)) continue;
+                // the descriptor ends with the magic again
+                r.seek(pos + 0x7EC);
                 r.readFully(got);
                 if (java.util.Arrays.equals(got, MAGIC)) return true;
             }
